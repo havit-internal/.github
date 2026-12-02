@@ -451,7 +451,7 @@ except **All work** is also filtered to `is:issue`:
 | View | Layout | Filter / setup | Who, when |
 |---|---|---|---|
 | **Current iteration** | board | `iteration:@current`; columns `Status`, swimlanes `Type` | whole team, daily — the default view |
-| **QA queue** | table | `status:"In review"`; shows `Assignees`, `Linked pull requests`, `Iteration` | testers — In review also holds issues still in code review; a merged PR in `Linked pull requests` and the QA assignee set by `qa-routing` tell them apart |
+| **QA queue** | table | `status:"In review" assignee:<QAOWNERS>` (comma-separated if several); shows `Assignees`, `Linked pull requests`, `Iteration` | testers — In review also holds issues still in code review; the assignee filter keeps only those `qa-routing` has handed to QA. It relies on the QA owners not developing the issues themselves — a QA owner's own issue in code review shows up too |
 | **Next iteration** | table | `iteration:@next`; shows `Type`, `Priority`, `Assignees`, `Sub-issues progress` | sprint planning |
 | **Backlog & triage** | table | `no:iteration -status:Todo,"In progress","In review",Done,"Not planned"` — i.e. Status empty or Backlog, no iteration | triage: set type, priority, Status, then an iteration |
 | **Bugs** | table | `type:Bug`; shows `Labels` (for `sev:*`), `Iteration`, `Status` | deciding which bugs go into this or the next sprint |
@@ -546,11 +546,15 @@ Order of the switch-over:
    `subissue-rollup` move to native statuses for every repo at once.
 2. Per project (and the template): give Status the native options, point the
    board columns, filters and grouping at `Status` instead of `Work status`,
-   and turn off the built-in workflows that set Status.
+   and turn off the built-in workflows that set Status. Then fill each item's
+   Status from its issue's native status — the sync runs only when a status
+   changes (and not when an issue gets its first status), so existing items
+   start out empty.
 3. Run `migrate-work-status` — dry run, check the summary, then for real.
 4. Per repo: delete the `issue-status-sync` / `pr-linked-status` wrappers,
-   replace an old `subissue-rollup` wrapper with the current template, and
-   check auto-close is off.
+   replace an old `subissue-rollup` wrapper with the current template, point
+   wrappers that piloted from the PR branch back at `@main`, and check
+   auto-close is off.
 5. Only then delete the **Work status** field (org Settings → Planning → Issue
    fields) — deleting it drops every value it holds.
 
