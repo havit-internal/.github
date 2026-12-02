@@ -14,8 +14,11 @@ name: "[Template] Sub-issue status rollup"
 # "In review" until QA moves it to Done (our repos have GitHub's auto-close of
 # linked issues on merge turned off), so it counts as started, not done, and
 # the last merge can't mark a Story done before QA. In a repo that still has
-# auto-close on, a child closed by a pull request (not labeled skip-qa) also
-# counts as started: the merge closed it, not QA, and qa-routing reopens it.
+# auto-close on, a child closed by a pull request in the last 24 hours (not
+# labeled skip-qa) also counts as started: the merge closed it, not QA, and
+# qa-routing is about to reopen it. An older PR close counts as Done — that
+# child was finished long ago (e.g. approved under the retired Work status,
+# which never re-closed an issue the merge had already closed).
 #
 # Statuses are read by category (backlog / planned / started / completed /
 # not_planned / duplicate), not by display name. An issue created before
@@ -120,12 +123,20 @@ jobs:
             // qa-routing is about to reopen it to In review. Count it as started,
             // so the merge can't complete the parent before QA. skip-qa children
             // are the exception: for them the merge IS completion.
+            // Only a recent close counts: qa-routing reopens within minutes, and
+            // a child still closed by a PR long after that is genuinely done —
+            // e.g. approved under the retired Work status, which never re-closed
+            // an issue the merge had already closed. The 24-hour window leaves
+            // room for a backed-up runner queue.
+            const PR_CLOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
             function childCategoryOf(child) {
               const cat = categoryOf(child);
               if (cat !== 'completed') return cat;
-              const closer = child.timelineItems?.nodes?.[0]?.closer;
+              const closed = child.timelineItems?.nodes?.[0];
+              if (closed?.closer?.__typename !== 'PullRequest') return cat;
+              if (Date.now() - Date.parse(closed.createdAt) > PR_CLOSE_WINDOW_MS) return cat;
               const skipQa = (child.labels?.nodes ?? []).some(l => l.name === 'skip-qa');
-              return closer?.__typename === 'PullRequest' && !skipQa ? 'started' : cat;
+              return skipQa ? cat : 'started';
             }
 
             const STATUS_FRAGMENT = `
@@ -171,9 +182,9 @@ jobs:
                           number
                           repository { nameWithOwner }
                           ${STATUS_FRAGMENT}
-                          labels(first: 20) { nodes { name } }
+                          labels(first: 100) { nodes { name } }
                           timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
-                            nodes { ... on ClosedEvent { closer { __typename } } }
+                            nodes { ... on ClosedEvent { createdAt closer { __typename } } }
                           }
                         }
                         pageInfo { hasNextPage }

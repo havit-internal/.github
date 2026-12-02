@@ -35,7 +35,9 @@ permissions:
 
 jobs:
   migrate:
-    runs-on: ubuntu-slim
+    # Not ubuntu-slim: its 15-minute job limit is too short for an org-wide
+    # run at one write per second.
+    runs-on: ubuntu-latest
     steps:
       - name: Verify ORG_LABEL_SYNC_SECRET secret is configured
         env:

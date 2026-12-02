@@ -325,11 +325,15 @@ The rollup rule (child → parent only, never parent → child):
 in **In review** until QA moves it to Done (auto-close is off, so the merge
 doesn't close it), so it counts as *started*, not done, and merging the last
 task can't mark a Story done before QA has signed off. The same holds in a
-repo that still has auto-close on: a child closed by a pull request counts as
-started (unless it's labeled `skip-qa`), because the merge closed it, not QA —
-`qa-routing` reopens it to In review, and the rollup moves on once QA sets
-Done. A repo with auto-close on and no `qa-routing` would therefore never see
-its parents complete on their own — another reason auto-close must be off.
+repo that still has auto-close on: a child closed by a pull request in the
+last 24 hours counts as started (unless it's labeled `skip-qa`), because the
+merge closed it, not QA — `qa-routing` reopens it to In review, and the rollup
+moves on once QA sets Done. A PR close older than that counts as Done: by then
+`qa-routing` has long had its turn, and such a child was finished some other
+way (typically approved under the retired Work status, which never re-closed
+an issue the merge had already closed). A repo with auto-close on and no
+`qa-routing` would still see a parent held back for a day after its last
+child merges — another reason auto-close must be off.
 
 Key behaviours:
 
