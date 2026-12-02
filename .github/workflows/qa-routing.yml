@@ -10,6 +10,9 @@ name: "[Template] QA routing"
 # for the wrapper snippet and QAOWNERS format. Issues whose status this run
 # changes also get a `work-status-changed` repository_dispatch so
 # subissue-rollup can roll the change up to their parent (see notifyRollup).
+# Called for an `issues` status_changed event instead, it handles QA sending
+# an issue back: it left In review while staying open, so the QA owners are
+# unassigned (see the second step).
 
 on:
   workflow_call: {}
@@ -31,6 +34,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.ISSUE_WORKFLOWS_RUN_ON_HOSTED_RUNNER == '1' && '["ubuntu-slim"]' || '["self-hosted","windows","qa-routing"]') }}
     steps:
       - name: Route linked issues to QA
+        if: github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -271,3 +275,63 @@ jobs:
             // After the loop, so a skip-qa issue is already closed when the
             // rollup reads it.
             await notifyRollup(changed);
+
+      # QA sent the issue back: it left In review but is still open (QA set In
+      # progress, Todo or Backlog — Done would have closed it). Unassign the QA
+      # owners, so "In review + assigned to QA" keeps meaning "waiting for QA":
+      # otherwise the fix's next code review (In review again once its PR is
+      # opened) would show up in the testers' queue before anything is merged.
+      # QA owners never develop the issues, so every QAOWNERS assignee is one
+      # this workflow added on merge; the next merge assigns them again. The
+      # wrapper only starts a runner for this transition (its `if:`); the checks
+      # below repeat it for a wrapper that doesn't filter.
+      - name: Unassign QA from an issue sent back to development
+        if: github.event_name == 'issues'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const from = context.payload.changes?.status?.from?.name;
+            const to = issue.status?.name;
+            if (context.payload.action !== 'status_changed' || from !== 'In review' || to === 'In review' || issue.state !== 'open') {
+              core.info(`#${issue.number}: ${from ?? '(none)'} → ${to ?? '(none)'} (${issue.state}) — not sent back from QA, nothing to do.`);
+              return;
+            }
+
+            // Same QAOWNERS format as on merge.
+            let qaOwners = [];
+            try {
+              const { data } = await github.rest.repos.getContent({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                path: '.github/QAOWNERS',
+              });
+              qaOwners = Buffer.from(data.content, 'base64')
+                .toString('utf8')
+                .split(/\r?\n/)
+                .map(l => l.replace(/#.*$/, '').trim())
+                .filter(l => l)
+                .map(l => l.replace(/^@/, '').toLowerCase());
+            } catch (err) {
+              if (err.status === 404) {
+                core.info('No .github/QAOWNERS file in this repo — nobody to unassign.');
+                return;
+              }
+              throw err;
+            }
+
+            const toRemove = (issue.assignees ?? [])
+              .map(a => a.login)
+              .filter(login => qaOwners.includes(login.toLowerCase()));
+            if (toRemove.length === 0) {
+              core.info(`#${issue.number}: In review → ${to} — no QA owner assigned.`);
+              return;
+            }
+
+            await github.rest.issues.removeAssignees({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              assignees: toRemove,
+            });
+            core.info(`#${issue.number}: In review → ${to} — sent back from QA, unassigned ${toRemove.map(l => '@' + l).join(', ')}.`);

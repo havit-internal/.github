@@ -168,8 +168,17 @@ Linking the PR already moves the issue's status — a draft PR to
 stays **In review**, which is our "waiting for QA", and `qa-routing` assigns
 everyone in `.github/QAOWNERS`. It gets closed only when it's actually done —
 when QA sets the status to **Done**, which closes it. If QA rejects the fix,
-QA sets the status back to **In progress**. The one exception is a `skip-qa`
-issue, which `qa-routing` sets to Done (and so closes) itself — see below.
+QA sets the status back to **In progress** — nothing else; `qa-routing`
+unassigns the QA owners, and the developer is still assigned. The one
+exception is a `skip-qa` issue, which `qa-routing` sets to Done (and so
+closes) itself — see below.
+
+**In review means two things** — code review (GitHub sets it when a PR is
+opened, and that can't be switched off) and waiting for QA (after the merge).
+The QA owners' assignment tells them apart: `qa-routing` assigns them on merge
+and unassigns them when QA sends the issue back, so **In review + assigned to
+a QA owner** is exactly "ready for QA". That's what the project's **QA queue**
+filters on. It relies on QA owners never developing the issues themselves.
 
 You don't have to type a keyword at all — linking an issue via the PR's
 **Development** panel (the "Link a pull request"/"Link an issue" UI) works
@@ -188,7 +197,8 @@ picked up exactly like a `Fixes #N` in the text — no body parsing involved.
 ## QA routing workflow
 
 `.github/workflows/qa-routing.yml` is a reusable workflow. It does not run on its own —
-each consuming repo needs a thin wrapper that triggers it on merge:
+each consuming repo needs a thin wrapper that triggers it on merge and when an
+issue leaves In review:
 [`workflow-templates/qa-routing.yml`](workflow-templates/qa-routing.yml). Add it through the UI:
 Actions → New workflow → By havit-internal → Configure.
 
@@ -233,6 +243,14 @@ What it does on merge:
    reopen finished work. **Exception:** an issue labeled `skip-qa`
    goes to **Done** instead, which closes it — see below.
 4. Leaves a comment on the issue linking back to the merged PR.
+
+When QA sends an issue back — its status leaves **In review** and it stays
+open (In progress, Todo or Backlog) — it unassigns everyone in `QAOWNERS`
+from it. The developer stays assigned, the issue drops out of the QA queue,
+and the fix's next code review (In review again once its PR is opened) doesn't
+show up there; the next merge assigns QA again. Done keeps the QA owner
+assigned, as a record of who tested it. The wrapper's `if:` starts a runner
+only for a merged PR or this transition, not for every status change.
 
 **`skip-qa` label:** for issues with nothing for a tester to verify (purely
 technical work — refactors, dependency bumps, internal tooling). Label the
@@ -459,7 +477,7 @@ except **All work** is also filtered to `is:issue`:
 | View | Layout | Filter / setup | Who, when |
 |---|---|---|---|
 | **Current iteration** | board | `iteration:@current`; columns `Status`, swimlanes `Type` | whole team, daily — the default view |
-| **QA queue** | table | `status:"In review" assignee:<QAOWNERS>` (comma-separated if several); shows `Assignees`, `Linked pull requests`, `Iteration` | testers — In review also holds issues still in code review; the assignee filter keeps only those `qa-routing` has handed to QA. It relies on the QA owners not developing the issues themselves — a QA owner's own issue in code review shows up too |
+| **QA queue** | table | `status:"In review" assignee:<QAOWNERS>` (comma-separated if several); shows `Assignees`, `Linked pull requests`, `Iteration` | testers — In review also holds issues still in code review; the assignee filter keeps only those `qa-routing` has handed to QA (it unassigns QA again when they send an issue back) |
 | **Next iteration** | table | `iteration:@next`; shows `Type`, `Priority`, `Assignees`, `Sub-issues progress` | sprint planning |
 | **Backlog & triage** | table | `no:iteration -status:Todo,"In progress","In review",Done,"Not planned"` — i.e. Status empty or Backlog, no iteration | triage: set type, priority, Status, then an iteration |
 | **Bugs** | table | `type:Bug`; shows `Labels` (for `sev:*`), `Iteration`, `Status` | deciding which bugs go into this or the next sprint |
