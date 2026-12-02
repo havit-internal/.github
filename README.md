@@ -441,6 +441,13 @@ closes the issue). So the template's Status options must carry exactly the
 native names. An option with no native counterpart stays project-only and is
 overwritten by the next status change on the issue.
 
+**The sync is a project workflow, and it's off by default:** Workflows →
+**Sync with issue status** → On (UI only — it isn't in the API's list of
+project workflows). With it off, nothing syncs either way — not a person's
+change, not GitHub's automations, not our workflows' writes. With it on,
+every status change syncs, including those `qa-routing` and
+`subissue-rollup` make with `GITHUB_TOKEN`.
+
 The sync happens only **on a change**: adding an issue to a project doesn't
 copy its current status, even when the issue is already In progress, so a
 freshly added item shows an empty Status until its issue's status next
@@ -527,8 +534,10 @@ fight the native behaviour: "Item closed → Done" can turn an issue closed as
 *not planned* into one closed as completed, "Item added to project" and "Pull
 request linked to issue" would overwrite whatever status the issue has, and
 "Auto-close issue" is redundant. **Turn off every built-in workflow that sets
-Status** — "Item added to project", "Item closed", "Pull request linked to
-issue", "Pull request merged", "Auto-close issue". GitHub's native statuses
+Status** — "Item added to project", "Item closed", "Item reopened", "Pull
+request linked to issue", "Pull request merged", "Code changes requested",
+"Code review approved", "Auto-close issue" — and leave **Sync with issue
+status** on. GitHub's native statuses
 already do that job on the issue itself, so it holds for issues in no project
 at all.
 
@@ -572,10 +581,10 @@ Order of the switch-over:
    `subissue-rollup` move to native statuses for every repo at once.
 2. Per project (and the template): give Status the native options, point the
    board columns, filters and grouping at `Status` instead of `Work status`,
-   and turn off the built-in workflows that set Status. Then fill each item's
-   Status from its issue's native status — the sync runs only when a status
-   changes (and not when an issue gets its first status), so existing items
-   start out empty.
+   turn off the built-in workflows that set Status, and turn **Sync with
+   issue status** on. Then fill each item's Status from its issue's native
+   status — the sync runs only when a status changes, so existing items start
+   out empty.
 3. Run `migrate-work-status` — dry run, check the summary, then for real.
 4. Per repo: delete the `issue-status-sync` / `pr-linked-status` wrappers,
    replace an old `subissue-rollup` wrapper with the current template, point
