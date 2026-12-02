@@ -352,6 +352,14 @@ Key behaviours:
   ancestor chain **within the same run** instead (each climb keeps its own
   `visited` set to stop it looping). So the last child reaching Done closes the
   Story *and* rolls that up into the Feature in one go.
+- **Safe when runs overlap.** Moving several children at once starts several
+  runs, each with its own snapshot — a slower one could write In progress
+  after another has already set Done, reopening the parent. So after every
+  write a run re-reads the parent and its children and recomputes until
+  nothing changes: the last run to write is also the last to check, and puts
+  the parent back where its children say. (A concurrency group isn't used: it
+  keeps only one pending run per group and cancels the rest, which would drop
+  their events.)
 - **Forward-only.** It only ever advances a parent toward Done. A child
   reopening under an already-closed parent does **not** reopen the parent —
   that's left to a human. A parent closed as *not planned* or *duplicate* is

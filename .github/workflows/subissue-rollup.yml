@@ -168,9 +168,31 @@ jobs:
               };
             }
 
-            // Recompute one parent's status from its children. Returns true if
-            // it wrote a change (so the caller climbs to the grandparent).
+            // Recompute one parent's status from its children, until it settles.
+            // Runs overlap when several children change at once (a bulk move on
+            // a board): each acts on its own snapshot, so a slower run can write
+            // In progress from an older read AFTER another run set Done —
+            // reopening the parent — and its GITHUB_TOKEN write fires no
+            // status_changed that would repair it. So after every write, re-read
+            // and recompute: whichever run writes last also checks last, and
+            // puts the parent back to what its children say. (A concurrency
+            // group would serialize the runs, but it keeps only one pending run
+            // and cancels the others, dropping their events.)
+            // Returns true if it wrote a change (so the caller climbs to the
+            // grandparent).
             async function recompute(parentNumber) {
+              let wrote = false;
+              for (let pass = 1; pass <= 3; pass++) {
+                if (!(await recomputeOnce(parentNumber))) return wrote;
+                wrote = true;
+              }
+              core.warning(`Parent #${parentNumber} was still changing after 3 passes — leaving it as it is.`);
+              return wrote;
+            }
+
+            // One pass: read the parent and its children, write the parent's
+            // status if it should move. Returns true if it wrote.
+            async function recomputeOnce(parentNumber) {
               const { repository } = await github.graphql(
                 `query($owner: String!, $repo: String!, $number: Int!) {
                   repository(owner: $owner, name: $repo) {
